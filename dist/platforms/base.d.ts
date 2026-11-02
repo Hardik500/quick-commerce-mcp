@@ -301,7 +301,7 @@ export declare abstract class QuickCommercePlatform {
      */
     close(): Promise<void>;
     getName(): string;
-    /** Extract numeric value from price text like "₹45", "Rs. 45", "45.00". */
+    /** Extract numeric value from price text like "₹45", "Rs. 45", "45.00", "₹2,299" (thousands separators allowed). */
     protected parsePrice(priceText: string): number;
     isAuthenticated(): boolean;
 }

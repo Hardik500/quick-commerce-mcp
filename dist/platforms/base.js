@@ -394,10 +394,10 @@ export class QuickCommercePlatform {
     getName() {
         return this.name;
     }
-    /** Extract numeric value from price text like "₹45", "Rs. 45", "45.00". */
+    /** Extract numeric value from price text like "₹45", "Rs. 45", "45.00", "₹2,299" (thousands separators allowed). */
     parsePrice(priceText) {
-        const match = priceText.match(/[₹Rs.]?\s*(\d+(?:\.\d{2})?)/);
-        return match ? parseFloat(match[1]) : 0;
+        const match = priceText.match(/\d[\d,]*(?:\.\d+)?/);
+        return match ? parseFloat(match[0].replace(/,/g, '')) : 0;
     }
     isAuthenticated() {
         return this.isLoggedIn;

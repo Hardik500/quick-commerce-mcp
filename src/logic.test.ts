@@ -22,6 +22,10 @@ test('parsePrice', () => {
   assert.equal(platform.parsePrice('Rs. 45.50'), 45.5);
   assert.equal(platform.parsePrice('45.00'), 45);
   assert.equal(platform.parsePrice('free'), 0);
+  // Thousands separators must not truncate the price ("₹2,299" was read as 2).
+  assert.equal(platform.parsePrice('₹2,299'), 2299);
+  assert.equal(platform.parsePrice('₹1,23,456.50'), 123456.5);
+  assert.equal(platform.parsePrice('Rs. 1,000'), 1000);
 });
 
 test('unitPrice normalises pack sizes', () => {

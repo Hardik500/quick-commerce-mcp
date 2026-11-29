@@ -388,6 +388,25 @@ after configuring the address. It asserts outcomes and restores the original
 cart rather than clearing pre-existing items. `QC_INSTAMART_TEST_QUERY` can
 override the default test search (`amul milk`).
 
+### 1.8.1 fixes and live checks (2026-11-29)
+
+These fixes came from real use. Both sites had changed their checkout UI.
+
+| Flow | Blinkit | Zepto |
+|------|---------|-------|
+| Cart survives a server restart (cart lives in browser storage, now saved after every cart/address change) | Live verified | Live verified |
+| Cleared cart stays empty after restart | Live verified | Live verified |
+| `add_to_cart` with paraphrased item names, no "Not in cart" false alarms | Live verified | Live verified |
+| Long lists: 7th item no longer "not found" when search shows only a loading skeleton | Live verified | n/a |
+| Saved address reused on login check (Blinkit rows have no pincode) | Live verified after a fresh OTP login | Live verified |
+| Size in a query (`high protein paneer 200g`) | Test covered | Live verified |
+| Checkout preview (`get_order_preview`): Blinkit re-asks for the address after "Proceed To Pay"; Zepto's footer is now "Click to Pay" | Live verified | Live verified, stops before Zepto's "Pay ₹N" |
+| COD `place_order` step 1 (prepare, no order) | Not reverified | Live verified |
+| UPI collect: "Checkout" now only saves the UPI ID; the approved step selects it and presses "Pay Now" | "Checkout" behaviour live verified; pressing "Pay Now" is fixture-tested only, no real payment sent | n/a |
+
+The test suite now writes sessions to `QC_SESSION_DIR` (a temp dir), never to
+`~/.quick-commerce-mcp/sessions`. A fixture once overwrote a real login there.
+
 ### Known limitations and recovery
 
 - **Payments were deliberately excluded from the 1.5.1 regression checks.** Older

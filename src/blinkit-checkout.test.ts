@@ -26,7 +26,9 @@ async function fixture(mode: 'pay' | 'payment' | 'closed' | 'ambiguous' | 'missi
       // Blinkit since 2026-11: the iframe's Checkout only saves the UPI ID; the
       // page then offers Pay Now, which is what sends the collect request.
       window.requested=false;
-      addEventListener('message',e=>{if(e.data==='upi-saved')document.querySelector('#flow').insertAdjacentHTML('beforeend','<p>Select Payment Method</p><button onclick="window.requested=true">Pay Now</button>')});
+      window.selected=false;
+      addEventListener('message',e=>{if(e.data==='upi-selected')window.selected=true});
+      addEventListener('message',e=>{if(e.data==='upi-saved')document.querySelector('#flow').insertAdjacentHTML('beforeend','<p>Select Payment Method</p><button onclick="window.requested=window.selected">Pay Now</button>')});
       if(mode==='pay')document.querySelector('#flow').innerHTML='<button onclick="window.checkoutClicks++;payment()">Proceed to pay ₹30</button>';
       if(mode==='ambiguous')document.querySelector('#flow').innerHTML='<button onclick="list()">Proceed</button>';
       if(mode==='closed')document.querySelector('#flow').innerHTML='<div class="ReactModal__Content">Store is currently closed<button class="DialogButton__Button" onclick="this.parentElement.remove()">Okay</button></div><button onclick="window.checkoutClicks++">Proceed to pay</button>';
@@ -35,7 +37,7 @@ async function fixture(mode: 'pay' | 'payment' | 'closed' | 'ambiguous' | 'missi
   });
   await context.route('https://payments.test/zpaykit/', route => route.fulfill({ contentType: 'text/html', body: mode === 'upi'
     ? `<h5>UPI</h5><p>Select UPI APP</p><div onclick="document.querySelector('#add').style.display='block'">Add new UPI ID</div>
-       <div id="add" style="display:none"><input type="text"><button onclick="const v=document.querySelector('input').value;document.querySelector('#add').outerHTML='<p>'+v+'</p>';parent.postMessage('upi-saved','*')">Checkout</button></div>`
+       <div id="add" style="display:none"><input type="text"><button onclick="const v=document.querySelector('input').value;document.body.insertAdjacentHTML('afterbegin','<p onclick=&quot;parent.postMessage(\\'upi-selected\\',\\'*\\')&quot;>'+v+'</p>');parent.postMessage('upi-saved','*')">Checkout</button></div>`
     : `<h5>UPI</h5><p>Select UPI APP</p><p>Google Pay</p><button onclick="parent.postMessage(1,'*')">Pay Now</button>` }));
   const page = await context.newPage();
   await page.goto('https://blinkit.com/cart');

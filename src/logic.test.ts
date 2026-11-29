@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { unitPrice, relevant, rankByUnitPrice, rankByPackPrice, searchQueries, resolveItem, validateCart, storeNotice } from './ranking.js';
 import { BlinkitPlatform, parseBill } from './platforms/blinkit.js';
-import { parseZeptoBill } from './platforms/zepto.js';
+import { parseZeptoBill, ZEPTO_COD_PAY_BAR } from './platforms/zepto.js';
 import { parseInstamartBill } from './platforms/swiggy-instamart.js';
 import type { Product } from './platforms/base.js';
 import { singleFlight } from './single-flight.js';
@@ -26,6 +26,19 @@ test('parsePrice', () => {
   assert.equal(platform.parsePrice('₹2,299'), 2299);
   assert.equal(platform.parsePrice('₹1,23,456.50'), 123456.5);
   assert.equal(platform.parsePrice('Rs. 1,000'), 1000);
+  // Cases reported in issue #2.
+  assert.equal(platform.parsePrice('₹1,450'), 1450);
+  assert.equal(platform.parsePrice('MRP ₹5,999'), 5999);
+  assert.equal(platform.parsePrice('₹1,24,999'), 124999);
+  assert.equal(platform.parsePrice('₹26.4'), 26.4);
+  assert.equal(platform.parsePrice('Rs. 2,190'), 2190);
+});
+
+test('Zepto COD pay bar matches totals with thousands separators', () => {
+  assert.ok(ZEPTO_COD_PAY_BAR.test('Pay ₹245 on delivery'));
+  assert.ok(ZEPTO_COD_PAY_BAR.test('Pay ₹1,250 on delivery'));
+  assert.ok(ZEPTO_COD_PAY_BAR.test('Pay ₹1,24,999.50 on delivery'));
+  assert.ok(!ZEPTO_COD_PAY_BAR.test('Pay online'));
 });
 
 test('unitPrice normalises pack sizes', () => {

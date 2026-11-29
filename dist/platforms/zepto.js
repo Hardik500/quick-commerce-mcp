@@ -25,6 +25,8 @@ export function parseZeptoBill(rows) {
     }
     return { subtotal, total, fees };
 }
+/** Zepto's final COD button, e.g. "Pay ₹1,250 on delivery" (totals ≥ ₹1,000 carry a thousands separator). */
+export const ZEPTO_COD_PAY_BAR = /^Pay ₹\s*\d[\d,]*(?:\.\d+)? on delivery/;
 export class ZeptoPlatform extends QuickCommercePlatform {
     // Verified against the live site with an authenticated session
     // (scripts/inspect-selectors.ts inspectZeptoAuthenticated) on 2026-09-28.
@@ -726,7 +728,7 @@ export class ZeptoPlatform extends QuickCommercePlatform {
         if (paymentMethod !== 'cod')
             return { success: false, message: 'Only "cod", "upi_qr" and "card" are supported on Zepto.' };
         // Selecting the COD row reveals a "Pay ₹N on delivery" bar: that is the final click.
-        const payBar = this.page.getByText(/^Pay ₹\d+ on delivery/).last();
+        const payBar = this.page.getByText(ZEPTO_COD_PAY_BAR).last();
         if (!confirm) {
             this.armedTotal = undefined;
             const preview = await this.getOrderPreview();

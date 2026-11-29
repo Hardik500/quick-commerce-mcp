@@ -21,6 +21,8 @@ export declare function parseZeptoBill(rows: string[]): {
         amount: number;
     }[];
 };
+/** Zepto's final COD button, e.g. "Pay ₹1,250 on delivery" (totals ≥ ₹1,000 carry a thousands separator). */
+export declare const ZEPTO_COD_PAY_BAR: RegExp;
 export declare class ZeptoPlatform extends QuickCommercePlatform {
     private selectors;
     constructor();

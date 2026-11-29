@@ -71,7 +71,9 @@ export function preferredAddress<T extends { label: string; addressLine1: string
 ): T | undefined {
   const norm = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
   const candidates = saved
-    ? addresses.filter(a => norm(a.label) === norm(saved.label) && norm(a.addressLine1) === norm(saved.addressLine1) && (!pincode || a.pincode === pincode))
+    // Blinkit address rows carry no pincode at all: an unknown pincode cannot
+    // contradict the saved pincode, so the exact label + address match decides.
+    ? addresses.filter(a => norm(a.label) === norm(saved.label) && norm(a.addressLine1) === norm(saved.addressLine1) && (!pincode || !a.pincode || a.pincode === pincode))
     : pincode ? addresses.filter(a => a.pincode === pincode) : [];
   return candidates.length === 1 ? candidates[0] : undefined;
 }

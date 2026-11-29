@@ -657,7 +657,10 @@ async function handle(name: string, args: any): Promise<any> {
       }
 
       case 'check_login_status': {
-        const { platforms: platformList } = args as any;
+        // Clients often send the singular `platform` used by every other tool;
+        // accept it rather than reporting "Platform undefined not supported".
+        const platformList = (args as any).platforms ?? (args as any).platform;
+        if (!platformList) return { content: [{ type: 'text', text: '❌ Pass `platforms`, e.g. ["blinkit", "zepto"] or ["all"].' }] };
         const statuses = [];
 
         for (const platformName of resolvePlatforms(platformList)) {
@@ -779,8 +782,10 @@ async function handle(name: string, args: any): Promise<any> {
           };
         }
 
+        // Prefer the site's own product name: a caller's paraphrase ("Eggs 30")
+        // neither finds the product reliably nor matches the cart row later.
         const resolvedItems = items.map((item: any) => ({
-          ...item, name: item.name ?? platform.getProductName(item.productId),
+          ...item, name: platform.getProductName(item.productId) ?? item.name,
         }));
         // Items already in the cart have no ADD button; skip them (validation below flags quantity differences).
         const norm = (s: string) => stripPackSize(s).toLowerCase().replace(/\s+/g, ' ').trim();
@@ -802,7 +807,9 @@ async function handle(name: string, args: any): Promise<any> {
           // the site itself omits from card labels, and searching for the full
           // string can return nothing at all - search on the product itself.
           if (item.name && !existingItem) {
-            const query = stripPackSize(item.name);
+            // The search that listed this product is known to show its card; a
+            // name search may not (and a paraphrased name often does not).
+            const query = platform.getSearchQuery(item.productId) ?? stripPackSize(item.name);
             // Don't swallow this: if the lookup fails, say so, rather than
             // letting addToCart report a misleading "product not found".
             const found = await platform.search(query || item.name).catch((e: any) => {
@@ -854,7 +861,11 @@ async function handle(name: string, args: any): Promise<any> {
         else {
           if (cart.notice) responseText += `\n🚫 **Store notice: ${cart.notice}** - ${noticeAdvice(cart.notice)}\n`;
           if (cart.information) responseText += `\nℹ️ ${cart.information}\n`;
-          const verifiedItems = resolvedItems.map((i: any) => ({ ...i, name: i.name ?? cart.items.find(e => e.id === i.productId)?.name }));
+          // Searches during the adds have recorded each product's site name, which
+          // is what cart rows show; validate against that, not the caller's label.
+          const verifiedItems = resolvedItems.map((i: any) => ({
+            ...i, name: platform.getProductName(i.productId) ?? cart.items.find(e => e.id === i.productId)?.name ?? i.name,
+          }));
           const v = validateCart(verifiedItems.filter((i: any) => i.name), cart);
           const unknownNames = verifiedItems.filter((i: any) => !i.name);
           if (v.missing.length || v.wrongQty.length || !v.billOk || unknownNames.length) {

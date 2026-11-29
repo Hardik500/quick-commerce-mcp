@@ -20,7 +20,9 @@ import { StealthBrowser } from './engine/stealth-browser.js';
 // Uses the user's home directory, not process.cwd(), since this is invoked
 // via `npx quick-commerce-mcp` where cwd is an ephemeral npx cache dir that
 // differs across runs - a relative path here would lose the session every time.
-const SESSION_DIR = path.join(os.homedir(), '.quick-commerce-mcp', 'sessions');
+// QC_SESSION_DIR lets the test suite run without touching real saved logins.
+// Read on each use, so a test can point it at a temp dir after imports load.
+const sessionDir = () => process.env.QC_SESSION_DIR || path.join(os.homedir(), '.quick-commerce-mcp', 'sessions');
 const PLATFORM_URLS = {
     zepto: 'https://www.zeptonow.com',
     swiggy: 'https://www.swiggy.com/instamart',
@@ -33,13 +35,13 @@ function canonicalPlatform(platform) {
     return platform === 'swiggy' ? 'swiggy-instamart' : platform;
 }
 export function ensureSessionDir() {
-    if (!fs.existsSync(SESSION_DIR)) {
-        fs.mkdirSync(SESSION_DIR, { recursive: true, mode: 0o700 });
+    if (!fs.existsSync(sessionDir())) {
+        fs.mkdirSync(sessionDir(), { recursive: true, mode: 0o700 });
     }
-    fs.chmodSync(SESSION_DIR, 0o700);
+    fs.chmodSync(sessionDir(), 0o700);
 }
 export function sessionPath(platform) {
-    return path.join(SESSION_DIR, `${canonicalPlatform(platform)}-session.json`);
+    return path.join(sessionDir(), `${canonicalPlatform(platform)}-session.json`);
 }
 export function browserProfilePath(platform) {
     const name = canonicalPlatform(platform);
@@ -93,7 +95,7 @@ export const QR_OPTS = {
 /** Where a payment QR is written for the user to open. Unique per attempt. */
 export function qrPath(total) {
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    return path.join(SESSION_DIR, `payment-qr-${stamp}-${total}.png`);
+    return path.join(sessionDir(), `payment-qr-${stamp}-${total}.png`);
 }
 /**
  * Open a saved QR in the host's image viewer, so the user gets it full size.

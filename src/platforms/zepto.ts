@@ -544,7 +544,7 @@ export class ZeptoPlatform extends QuickCommercePlatform {
 
       if (outcome !== 'added' && outcome !== 'already') {
         console.log(`Add to cart did not complete (${outcome}):`, productId);
-      }
+      } else await this.persistSession();
       return outcome;
     } catch (error) {
       console.error('Error adding to cart:', error);
@@ -678,7 +678,10 @@ export class ZeptoPlatform extends QuickCommercePlatform {
           .first();
         // First pass: the cart may still be rendering; wait for the row.
         if (i === 0) await row.waitFor({ timeout: 5000 }).catch(() => {});
-        if ((await row.count()) === 0) return i > 0;
+        if ((await row.count()) === 0) {
+          if (i > 0) await this.persistSession();
+          return i > 0;
+        }
         await this.decrementCartRow(row);
       }
       return false;
@@ -695,7 +698,7 @@ export class ZeptoPlatform extends QuickCommercePlatform {
       await this.openCart();
       for (let i = 0; i < 100; i++) {
         const row = this.page.locator(this.selectors.cartItems).first();
-        if ((await row.count()) === 0) return true;
+        if ((await row.count()) === 0) { await this.persistSession(); return true; }
         await this.decrementCartRow(row);
       }
       return false;
@@ -769,7 +772,18 @@ export class ZeptoPlatform extends QuickCommercePlatform {
     try {
       // The payment sheet is a panel on the cart page (not an iframe); its
       // header carries the delivery address, followed by the payment options.
-      await this.page.getByText('PAYING VIA', { exact: false }).first().click({ timeout: 8000 });
+      // Since 2026-11 the cart footer is a single "Click to Pay ₹N" button that
+      // first opens a "Missed something?" sheet holding PAYING VIA beside a
+      // "Pay ₹N" button. Only open the sheet: "Pay ₹N" would pay with whatever
+      // method is preselected (a saved card was, when this was observed).
+      const payingVia = this.page.getByText('PAYING VIA', { exact: false }).first();
+      const clickToPay = this.page.getByText(/^Click to Pay\b/).last();
+      // The footer renders after the cart; wait for whichever control appears.
+      await payingVia.or(clickToPay).first().waitFor({ timeout: 10000 }).catch(() => {});
+      if (!(await payingVia.isVisible().catch(() => false)) && await clickToPay.isVisible().catch(() => false)) {
+        await clickToPay.click({ timeout: 8000 });
+      }
+      await payingVia.click({ timeout: 8000 });
       await this.page.getByText('Pay by UPI').first().waitFor({ timeout: 10000 });
       const lines = (await this.page.locator('body').innerText()).split('\n').map(l => l.trim()).filter(Boolean);
       const at = lines.indexOf('Payment Options');

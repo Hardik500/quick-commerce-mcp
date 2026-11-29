@@ -33,7 +33,10 @@ export function relevant(query, products) {
     const words = queryWords(query);
     return products.filter(p => p.inStock && words.every(w => hits(productText(p), w)));
 }
-const normalized = (value) => value.toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+// "200g" and "200 g" are the same size: join a number to its unit so a size in
+// the query matches the pack size the site lists separately.
+const normalized = (value) => value.toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim()
+    .replace(/(\d) (?=(?:g|gm|kg|ml|l|ltr|litre|pcs?)\b)/g, '$1');
 const queryWords = (query) => normalized(query).split(/\s+/).filter(w => w.length > 1).map(w => w.replace(/s$/, ''));
 const productText = (p) => normalized(p.name.split('|')[0] + ' ' + p.quantity);
 /** Pack count is a shopping quantity; unit value is shown but is not the spend. */
@@ -41,9 +44,13 @@ export function rankByPackPrice(products) {
     return products.filter(p => p.inStock && Number.isFinite(p.price) && p.price > 0)
         .map(p => ({ p, u: unitPrice(p) })).sort((a, b) => a.p.price - b.p.price);
 }
+const SIZE = /\s*\b\d+(?:\.\d+)?\s*(?:g|gm|kg|ml|l|ltr|litre|pcs?)\b\s*/gi;
 export function searchQueries(query) {
-    const short = /(?:coca[ -]?cola|coke).*zero/i.test(query) ? 'Coke Zero' : query.trim().split(/\s+/).slice(0, 2).join(' ');
-    return [...new Set([query.trim(), short, query.trim().split(/\s+/)[0]])].filter(Boolean);
+    // Site search treats a size as a word ("paneer 200g" finds oats), so also try
+    // the product without it; matching still checks the size against pack sizes.
+    const unsized = query.replace(SIZE, ' ').trim().replace(/\s+/g, ' ');
+    const short = /(?:coca[ -]?cola|coke).*zero/i.test(query) ? 'Coke Zero' : unsized.split(/\s+/).slice(0, 2).join(' ');
+    return [...new Set([query.trim(), unsized, short, unsized.split(/\s+/)[0]])].filter(Boolean);
 }
 // ponytail: tiny hand-made synonym table; extend when a real query misses.
 const SYNONYMS = { coke: ['coca-cola', 'coca cola'], pepsi: ['pepsi'], curd: ['dahi'], dahi: ['curd'] };

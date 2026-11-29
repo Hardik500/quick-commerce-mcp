@@ -7,7 +7,7 @@ let browser: Browser;
 before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser.close(); });
 
-async function fixture(mode: 'pay' | 'payment' | 'closed' | 'ambiguous' | 'missing', polling = false) {
+async function fixture(mode: 'pay' | 'payment' | 'closed' | 'ambiguous' | 'missing' | 'upi', polling = false) {
   const context = await browser.newContext();
   await context.route('https://blinkit.com/**', async route => {
     if (new URL(route.request().url()).pathname === '/analytics') return;
@@ -22,15 +22,21 @@ async function fixture(mode: 'pay' | 'payment' | 'closed' | 'ambiguous' | 'missi
       function payment(){document.querySelector('#flow').innerHTML='<iframe src="https://payments.test/zpaykit/"></iframe>'}
       function list(){document.querySelector('#flow').innerHTML='<div class="AddressList__AddressLists"><button onclick="window.addressClicks++">Home B 013 Fixture</button><button onclick="window.addressClicks++">Home B 013 Fixture</button></div>'}
       const mode=${JSON.stringify(mode)};
-      if(mode==='payment')payment();
+      if(mode==='payment'||mode==='upi')payment();
+      // Blinkit since 2026-11: the iframe's Checkout only saves the UPI ID; the
+      // page then offers Pay Now, which is what sends the collect request.
+      window.requested=false;
+      addEventListener('message',e=>{if(e.data==='upi-saved')document.querySelector('#flow').insertAdjacentHTML('beforeend','<p>Select Payment Method</p><button onclick="window.requested=true">Pay Now</button>')});
       if(mode==='pay')document.querySelector('#flow').innerHTML='<button onclick="window.checkoutClicks++;payment()">Proceed to pay ₹30</button>';
       if(mode==='ambiguous')document.querySelector('#flow').innerHTML='<button onclick="list()">Proceed</button>';
       if(mode==='closed')document.querySelector('#flow').innerHTML='<div class="ReactModal__Content">Store is currently closed<button class="DialogButton__Button" onclick="this.parentElement.remove()">Okay</button></div><button onclick="window.checkoutClicks++">Proceed to pay</button>';
       if(${polling})setInterval(()=>fetch('/analytics').catch(()=>{}),50);
       </script>` });
   });
-  await context.route('https://payments.test/zpaykit/', route => route.fulfill({ contentType: 'text/html', body:
-    `<h5>UPI</h5><p>Select UPI APP</p><p>Google Pay</p><button onclick="parent.postMessage(1,'*')">Pay Now</button>` }));
+  await context.route('https://payments.test/zpaykit/', route => route.fulfill({ contentType: 'text/html', body: mode === 'upi'
+    ? `<h5>UPI</h5><p>Select UPI APP</p><div onclick="document.querySelector('#add').style.display='block'">Add new UPI ID</div>
+       <div id="add" style="display:none"><input type="text"><button onclick="const v=document.querySelector('input').value;document.querySelector('#add').outerHTML='<p>'+v+'</p>';parent.postMessage('upi-saved','*')">Checkout</button></div>`
+    : `<h5>UPI</h5><p>Select UPI APP</p><p>Google Pay</p><button onclick="parent.postMessage(1,'*')">Pay Now</button>` }));
   const page = await context.newPage();
   await page.goto('https://blinkit.com/cart');
   const platform = new BlinkitPlatform();
@@ -86,5 +92,19 @@ test('Blinkit missing checkout state reports its cause instead of a second pay-b
     const start = performance.now();
     await assert.rejects(platform.getOrderPreview(), /did not offer Proceed/);
     assert.ok(performance.now() - start < 11000);
+  } finally { await context.close(); }
+});
+
+test('Blinkit UPI collect: step 1 sends nothing; the approved step saves the ID, then presses Pay Now', async () => {
+  // 2026-11-29: the old flow stopped after Checkout, which by then only saved the
+  // ID, so no collect request ever reached the phone.
+  const { platform, context, page } = await fixture('upi');
+  page.setDefaultTimeout(3000);
+  try {
+    const prepared = await platform.placeOrder('upi', false, 'name@bank');
+    assert.equal(prepared.ready, true);
+    assert.equal(await page.evaluate(() => (window as any).requested), false);
+    await platform.placeOrder('upi', true, 'name@bank');
+    assert.equal(await page.evaluate(() => (window as any).requested), true);
   } finally { await context.close(); }
 });

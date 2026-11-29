@@ -121,6 +121,11 @@ export abstract class QuickCommercePlatform {
     return this.productQueries.get(productId)?.name;
   }
 
+  /** The search that last listed this product, if any: it is known to show the product's card. */
+  getSearchQuery(productId: string): string | undefined {
+    return this.productQueries.get(productId)?.query;
+  }
+
   protected async restoreProductSearch(productId: string): Promise<void> {
     const query = this.productQueries.get(productId)?.query;
     if (query) await this.search(query);
@@ -455,6 +460,7 @@ export abstract class QuickCommercePlatform {
       // Picker closes once the address is applied.
       await cards.first().waitFor({ state: 'hidden', timeout: 10000 });
       this.rememberAddress(target);
+      await this.persistSession();
       return true;
     } catch (error) {
       // Picker clicks are flaky on the mobile viewport ("outside of the viewport"); retry once.
@@ -462,6 +468,24 @@ export abstract class QuickCommercePlatform {
       console.error('Error selecting address:', error);
       return false;
     }
+  }
+
+  /** Saves cookies + localStorage, on platforms that keep state in the browser. */
+  saveSession?(): Promise<void>;
+
+  /**
+   * Blinkit and Zepto keep the cart and chosen location in localStorage, not on
+   * the account, so a change only survives a server restart if saved. Before
+   * 1.8.1 they were saved at login only: a restart reloaded that old state and
+   * silently emptied the cart. Only a verified login is saved, so a logged-out
+   * or test state can never overwrite a good session file, and a failed save
+   * never fails the change itself.
+   */
+  protected async persistSession(): Promise<void> {
+    if (!this.saveSession) return;
+    // clear_cart and remove_from_cart reach here without a login check.
+    if (!(this.isLoggedIn && this.sessionVerified) && !(await this.checkLogin().catch(() => null))?.loggedIn) return;
+    await this.saveSession().catch(e => console.error(`Could not save the ${this.name} session:`, e));
   }
 
   protected rememberAddress(address: Address): void {

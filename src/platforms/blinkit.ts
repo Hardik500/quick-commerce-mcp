@@ -339,15 +339,18 @@ export class BlinkitPlatform extends QuickCommercePlatform {
       // Delivery location is the account's live address (change it with
       // select_address); the /s/?q= page doesn't take a location override.
       // Results render after a skeleton that can outlast a fixed delay on a
-      // cold page; a timeout just means no results yet, so retry once with a
-      // fresh navigation before reporting an empty list.
+      // cold page; a timeout just means no results yet, so retry with a fresh
+      // navigation before reporting an empty list. After several searches in a
+      // row Blinkit has been seen (2026-11-29) holding the skeleton for over
+      // 30s, which made the 7th item of a list "not found", so back off between tries.
       let products: Product[] = [];
-      for (let attempt = 0; attempt < 2 && products.length === 0; attempt++) {
+      for (let attempt = 0; attempt < 3 && products.length === 0; attempt++) {
+        if (attempt) await this.page.waitForTimeout(2000 * attempt);
         await this.page.goto(`${this.baseUrl}/s/?q=${encodeURIComponent(query)}`, {
           waitUntil: 'domcontentloaded',
           timeout: 30000,
         });
-        await this.page.waitForSelector(this.selectors.productName, { timeout: 15000 }).catch(() => {});
+        await this.page.waitForSelector(this.selectors.productName, { timeout: 20000 }).catch(() => {});
         products = await this.extractProductResults();
       }
 
@@ -492,7 +495,7 @@ export class BlinkitPlatform extends QuickCommercePlatform {
 
       if (outcome !== 'added' && outcome !== 'already') {
         console.log(`Add to cart did not complete (${outcome}):`, productId);
-      }
+      } else await this.persistSession();
       return outcome;
     } catch (error) {
       console.error('Error adding to cart:', error);
@@ -641,7 +644,10 @@ export class BlinkitPlatform extends QuickCommercePlatform {
           (await row.locator(this.selectors.cartStepper).first().innerText({ timeout: 1000 }).catch(() => '')).trim().toUpperCase() === 'ADD';
         // First pass: the drawer may still be rendering; wait for the row.
         if (i === 0) await row.waitFor({ timeout: 5000 }).catch(() => {});
-        if (await removed()) return i > 0;
+        if (await removed()) {
+          if (i > 0) await this.persistSession();
+          return i > 0;
+        }
         await this.dismissClosedStoreDialog();
         await this.decrementCartRow(row);
       }
@@ -660,7 +666,7 @@ export class BlinkitPlatform extends QuickCommercePlatform {
       for (let i = 0; i < 100; i++) {
         const row = this.page.locator(this.selectors.cartItems)
           .filter({ has: this.page.locator(this.selectors.cartStepperMinus) }).first();
-        if ((await row.count()) === 0) return true;
+        if ((await row.count()) === 0) { await this.persistSession(); return true; }
         await this.dismissClosedStoreDialog();
         await this.decrementCartRow(row);
       }
@@ -698,6 +704,8 @@ export class BlinkitPlatform extends QuickCommercePlatform {
       while (Date.now() < deadline && (await lat()) === before) {
         await this.page!.waitForResponse(() => true, { timeout: 500 }).catch(() => {});
       }
+      // The chosen location lives in localStorage too; persist it once applied.
+      await this.persistSession();
     }
     return ok;
   }
@@ -868,6 +876,18 @@ export class BlinkitPlatform extends QuickCommercePlatform {
       return { success: false, message: 'Checkout screen changed since the preview; nothing was requested. Run the first step again.' };
     }
     await checkout.click({ timeout: 5000 });
+    // Since 2026-11 "Checkout" only saves the new UPI ID: the page returns to
+    // "Select Payment Method" with a "Pay Now" button, and nothing reaches the
+    // phone until that is pressed (observed 2026-11-29). Press it only when the
+    // ID we entered is what the payment panel now shows.
+    const payNow = page.getByText(/^Pay Now/).last();
+    if (await payNow.waitFor({ timeout: 10000 }).then(() => true, () => false)) {
+      const panel = await frame.locator('body').innerText().catch(() => '');
+      if (!panel.includes(upiId ?? '')) {
+        return { success: false, message: `UPI ID was saved but the payment panel does not show ${upiId}; "Pay Now" was not pressed and nothing was requested. Check the app.` };
+      }
+      await payNow.click({ timeout: 5000 });
+    }
     // The user approves on their phone; wait for the page to leave checkout or show an outcome.
     // ponytail: outcome strings are a guess until observed live; raw page text is always returned.
     const outcome = 'order (placed|confirmed)|payment (successful|failed|unsuccessful|declined)|request (expired|declined)|try again';

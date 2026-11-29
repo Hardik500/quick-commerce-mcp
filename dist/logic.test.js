@@ -542,7 +542,16 @@ test('pack price drives basket spend even when a bulk pack has a cheaper unit pr
         { id: 'single', name: 'Coca-Cola Zero', quantity: '750 ml', price: 38, inStock: true, platform: 'blinkit' },
     ];
     assert.equal(rankByPackPrice(products)[0].p.id, 'single');
-    assert.deepEqual(searchQueries('Coca Cola Zero Sugar 750 ml'), ['Coca Cola Zero Sugar 750 ml', 'Coke Zero', 'Coca']);
+    assert.deepEqual(searchQueries('Coca Cola Zero Sugar 750 ml'), ['Coca Cola Zero Sugar 750 ml', 'Coca Cola Zero Sugar', 'Coke Zero', 'Coca']);
+});
+test('a size in the query is searched without it but still matched against pack sizes', () => {
+    // "high protein paneer 200g" found nothing on Blinkit and only oats on Zepto (2026-11-29).
+    assert.deepEqual(searchQueries('high protein paneer 200g'), ['high protein paneer 200g', 'high protein paneer', 'high protein', 'high']);
+    const paneer = (id, quantity) => ({ id, name: 'Milky Mist High Protein Paneer', price: 146, quantity, inStock: true });
+    const res = resolveItem('high protein paneer 200g', [paneer('big', '400 g'), paneer('small', '200 g')]);
+    assert.equal(res.status, 'match');
+    assert.deepEqual(res.options.map(p => p.id), ['small']);
+    assert.equal(relevant('paneer 200 g', [paneer('small', '200g')]).length, 1);
 });
 test('all-platform comparisons and searches lock every page; Swiggy aliases use one lock', () => {
     assert.deepEqual(platformKeysOf({ platforms: ['all'] }), [...ALL_PLATFORMS].sort());

@@ -95,6 +95,8 @@ export declare abstract class QuickCommercePlatform {
     protected rememberSearch(query: string, products: Product[]): void;
     /** The name needed to validate ID-only requests against name-based cart rows. */
     getProductName(productId: string): string | undefined;
+    /** The search that last listed this product, if any: it is known to show the product's card. */
+    getSearchQuery(productId: string): string | undefined;
     protected restoreProductSearch(productId: string): Promise<void>;
     /**
      * Why the last add failed, when the cause is something other than a missing
@@ -239,6 +241,17 @@ export declare abstract class QuickCommercePlatform {
      * Select delivery address by id from getAddresses().
      */
     selectAddress(addressId: string, retried?: boolean): Promise<boolean>;
+    /** Saves cookies + localStorage, on platforms that keep state in the browser. */
+    saveSession?(): Promise<void>;
+    /**
+     * Blinkit and Zepto keep the cart and chosen location in localStorage, not on
+     * the account, so a change only survives a server restart if saved. Before
+     * 1.8.1 they were saved at login only: a restart reloaded that old state and
+     * silently emptied the cart. Only a verified login is saved, so a logged-out
+     * or test state can never overwrite a good session file, and a failed save
+     * never fails the change itself.
+     */
+    protected persistSession(): Promise<void>;
     protected rememberAddress(address: Address): void;
     /** Reuse a confirmed choice, or select the sole saved address for this area.
      * Ambiguous or missing matches stay visible to the caller for a user choice. */

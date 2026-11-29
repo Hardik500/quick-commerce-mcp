@@ -4,10 +4,14 @@ import { chromium } from 'playwright';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { sessionPath } from './session-helper.js';
 import { BlinkitPlatform } from './platforms/blinkit.js';
 import { ZeptoPlatform } from './platforms/zepto.js';
 let browser;
 before(async () => {
+    // Never let a fixture write the user's real saved logins (npm test sets this too).
+    process.env.QC_SESSION_DIR ||= await mkdtemp(join(tmpdir(), 'qc-sessions-'));
     browser = await chromium.launch({
         executablePath: process.env.QC_CHROME_PATH || undefined,
         headless: true,
@@ -170,6 +174,11 @@ test('blinkit: the store-closed dialog permits cart removal and clearing', async
         await page.evaluate(() => localStorage.setItem('quantity', '2'));
         assert.equal(await platform.clearCart(), true);
         assert.equal((await platform.getCart())?.items.length, 0);
+        // Cart changes are persisted so they survive a restart - and only ever into
+        // the test's own session dir: on 2026-11-29 this fixture's state
+        // overwrote a real logged-in Blinkit session file.
+        assert.ok(sessionPath('blinkit').startsWith(process.env.QC_SESSION_DIR));
+        assert.equal(existsSync(sessionPath('blinkit')), true);
     }
     finally {
         await context.close();

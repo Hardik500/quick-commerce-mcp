@@ -756,17 +756,30 @@ export class BlinkitPlatform extends QuickCommercePlatform {
           useList = true;
         }
       }
-      if (useList) {
-        if (first === 'list') await proceed.click({ timeout: 8000 });
-        const all = this.page.locator('[class*="AddressList__AddressLists"] > *');
+      const all = this.page.locator('[class*="AddressList__AddressLists"] > *');
+      const pickAddress = async () => {
         await all.first().waitFor({ timeout: 8000 });
         const match = selected ? all.filter({ hasText: wanted! }).filter({ hasText: selected.label }) : all;
         if (selected && await match.count() !== 1) throw new Error('The chosen Blinkit address is absent or ambiguous at checkout. Use list_addresses/select_address before retrying.');
         const row = match.first();
         address = (await row.innerText()).replace(/\s*\n\s*/g, ', ');
         await row.click();
+      };
+      if (useList) {
+        if (first === 'list') await proceed.click({ timeout: 8000 });
+        await pickAddress();
       }
-      if (first !== 'payment') await payBtn.click({ timeout: 8000 });
+      if (first !== 'payment') {
+        await payBtn.click({ timeout: 8000 });
+        // Since 2026-11 "Proceed To Pay" can open the address sheet again even
+        // with a footer address shown; pick the chosen row there too.
+        await frameEl.or(all.first()).filter({ visible: true }).first().waitFor({ timeout: 15000 }).catch(() => {});
+        if (!(await frameEl.isVisible().catch(() => false)) && await all.first().isVisible().catch(() => false)) {
+          await pickAddress();
+          await frameEl.or(payBtn).filter({ visible: true }).first().waitFor({ timeout: 10000 }).catch(() => {});
+          if (!(await frameEl.isVisible().catch(() => false)) && await payBtn.isVisible().catch(() => false)) await payBtn.click({ timeout: 8000 });
+        }
+      }
       await frameEl.waitFor({ timeout: 15000 });
       const frame = this.page.frameLocator('iframe[src*="zpaykit"]').first();
       await frame.getByText(/UPI/).first().waitFor({ timeout: 15000 });
@@ -876,16 +889,17 @@ export class BlinkitPlatform extends QuickCommercePlatform {
       return { success: false, message: 'Checkout screen changed since the preview; nothing was requested. Run the first step again.' };
     }
     await checkout.click({ timeout: 5000 });
-    // Since 2026-11 "Checkout" only saves the new UPI ID: the page returns to
-    // "Select Payment Method" with a "Pay Now" button, and nothing reaches the
-    // phone until that is pressed (observed 2026-11-29). Press it only when the
-    // ID we entered is what the payment panel now shows.
+    // Since 2026-11 "Checkout" only saves the new UPI ID as a selectable row;
+    // the page then shows "Pay Now", and nothing reaches the phone until that
+    // is pressed (observed live 2026-11-29). Select the saved row for exactly
+    // this ID, then press Pay Now; without that row, press nothing.
     const payNow = page.getByText(/^Pay Now/).last();
     if (await payNow.waitFor({ timeout: 10000 }).then(() => true, () => false)) {
-      const panel = await frame.locator('body').innerText().catch(() => '');
-      if (!panel.includes(upiId ?? '')) {
-        return { success: false, message: `UPI ID was saved but the payment panel does not show ${upiId}; "Pay Now" was not pressed and nothing was requested. Check the app.` };
+      const savedRow = frame.getByText(upiId ?? '', { exact: true }).first();
+      if (!upiId || !(await savedRow.isVisible().catch(() => false))) {
+        return { success: false, message: `The payment panel does not show ${upiId} as a saved UPI ID; "Pay Now" was not pressed and nothing was requested. Check the app.` };
       }
+      await savedRow.click({ timeout: 5000 });
       await payNow.click({ timeout: 5000 });
     }
     // The user approves on their phone; wait for the page to leave checkout or show an outcome.
